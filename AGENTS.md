@@ -22,6 +22,7 @@ Native `com.sun.net.httpserver.HttpServer` on `0.0.0.0:8081`. No web framework.
 
 Endpoints (all with CORS `Access-Control-Allow-Origin: *`):
 - `POST /api/printer/print` → `PrintHandler`
+- `POST /api/printer/print-weekly-report` → `WeeklyReportHandler`
 - `GET /api/health` → `HealthHandler`
 - `/api/scale/*` and `/api/station` → `ScaleRestServer`
 
@@ -42,12 +43,14 @@ Environment Variables > `config.properties` file > Hardcoded defaults. Key env v
 - Unhandled exception → `200 {ticketId: "-1", success: false, error: "Error interno del servidor"}`
 - Only non-POST methods get 405; OPTIONS gets 204.
 
+**Weekly report** — `POST /api/printer/print-weekly-report` → `WeeklyReportHandler` → `ESCPOSPrinter.printWeeklyReport()`. Same CORS/405/204 rules, **always HTTP 200** with `{success, error?}` (no `ticketId`). Body = `WeeklyReportDTO {startDate, endDate (LocalDate "YYYY-MM-DD"), days: List<WeeklyReportDayDTO {dayName, date, collected}>, totalCollected, totalOnCredit (BigDecimal, sent as 2-decimal strings like "820.00"), totalTickets (int)}`. Errors: `"Body vacio"`, `"JSON invalido: ..."`, `"days es obligatorio"` (null/empty), `"Impresora no disponible o desconectada"`, `"Error de impresora: ..."`, `"Error interno del servidor"`. Prints: **no drawer**, centered business name + `RESUMEN SEMANAL` + `Del dd/MM/yyyy al dd/MM/yyyy`, one dot-leader line per day (`Lunes....$820.00`, exactly 48), `TOTAL COBRADO:` (double height + bold, never double width), `Fiados:`, `Tickets:`, `Impreso: dd/MM/yyyy HH:mm`, cut + feed. Money = `String.format(Locale.US, "$%,.2f")`. Caution: an agent older than this endpoint routes it to `PrintHandler` by prefix match (opens the drawer, prints an empty ticket, returns success).
+
 ## ESC/POS Formatting — MUST GET RIGHT
 
 - **Ticket width: exactly 48 characters**
 - **Detail line columns:** `CANT(5) PRODUCTO(24) PRECIO(8) TOTAL(8)` = 45 chars + 3 spaces = 48
 - Product names > 24 chars wrap to continuation lines (split at word boundaries, hard-cut at 24)
-- Text encoding: `ISO-8859-1` with PC850 charset command (`0x1B 0x74 0x02`)
+- Text encoding: sale tickets and test page send `ISO-8859-1` bytes with PC850 charset command (`0x1B 0x74 0x02`). **These don't match:** under PC850, `é`/`á`/`ñ` (0xE9/0xE1/0xF1) print as `Ú`/`ß`/`±`. The weekly report encodes with `Charset.forName("IBM850")` (in `java.base`, survives jlink/jpackage), which prints accents correctly. Moving tickets to IBM850 is a pending one-line change.
 
 ### Ticket routing
 - **Cash register ticket** (`deliveryOrderId == null`): opens cash drawer `0x1B 0x70 0x00 0x19 0xFA`, prints header/details/totals, cuts with feed `0x1D 0x56 0x42 0x03`
@@ -59,6 +62,7 @@ Environment Variables > `config.properties` file > Hardcoded defaults. Key env v
 - Otherwise → OS mode: Linux = raw `/dev/usb/lp*` device file, Windows = `javax.print`
 - **Ethernet fallback:** When `printerNetworkIp` is configured and `printerPath` is not an IP, cable printing is tried first; on `PrinterException`, it auto-retries via Ethernet at `networkIp:printerPort`
 - `isAvailable()` returns true if either cable or Ethernet path is reachable (when fallback is configured)
+- All jobs (`print`, `printTestPage`, `printWeeklyReport`) go through one private `ESCPOSPrinter.send(byte[], description)`; never duplicate the transport branching.
 
 ## Scale
 

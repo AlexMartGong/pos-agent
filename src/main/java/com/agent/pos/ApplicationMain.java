@@ -5,6 +5,7 @@ import com.agent.pos.network.HeartbeatTask;
 import com.agent.pos.printer.ESCPOSPrinter;
 import com.agent.pos.printer.PrintHandler;
 import com.agent.pos.printer.PrintMessageHandler;
+import com.agent.pos.printer.WeeklyReportHandler;
 import com.agent.pos.scale.HealthHandler;
 import com.agent.pos.scale.ScaleRestServer;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,12 +67,14 @@ public class ApplicationMain {
         scaleServer.start();
 
         server.createContext("/api/printer/print", new PrintHandler(messageHandler, objectMapper));
+        server.createContext("/api/printer/print-weekly-report", new WeeklyReportHandler(printer, objectMapper));
         server.createContext("/api/health", new HealthHandler(config.getStationId()));
 
         server.start();
         log("INFO", "Servidor HTTP iniciado en http://0.0.0.0:" + config.getHttpPort());
         log("INFO", "Endpoints disponibles:");
         log("INFO", "  POST /api/printer/print  - Imprimir ticket");
+        log("INFO", "  POST /api/printer/print-weekly-report - Imprimir resumen semanal");
         log("INFO", "  GET  /api/health           - Health check");
         log("INFO", "  GET  /api/scale/weight      - Lectura de báscula");
         log("INFO", "  GET  /api/scale/status      - Estado de báscula");

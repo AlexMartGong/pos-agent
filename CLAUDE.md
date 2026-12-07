@@ -30,13 +30,14 @@ Single `HttpServer` on `0.0.0.0:8081` (bind to `0.0.0.0` is required — mobile 
 Package layout (domain, not flat):
 - `com.agent.pos` — `ApplicationMain` (wiring, lifecycle, shutdown hook, heartbeat scheduler)
 - `com.agent.pos.config` — `AppConfig` (immutable, builder, `load(args)` factory), `CorsUtils`
-- `com.agent.pos.printer` — `PrintHandler`, `PrintMessageHandler`, `ESCPOSPrinter`, `PrintResult`
+- `com.agent.pos.printer` — `PrintHandler`, `PrintMessageHandler`, `WeeklyReportHandler`, `ESCPOSPrinter`, `PrintResult`
 - `com.agent.pos.scale` — `ScaleRestServer`, `TorreyScaleController`, `HealthHandler`
-- `com.agent.pos.dto` — `TicketDTO`, `SaleDetailDTO` (Jackson records, `@JsonIgnoreProperties(ignoreUnknown=true)`)
+- `com.agent.pos.dto` — `TicketDTO`, `SaleDetailDTO`, `WeeklyReportDTO`, `WeeklyReportDayDTO` (Jackson records, `@JsonIgnoreProperties(ignoreUnknown=true)`)
 - `com.agent.pos.network` — `HeartbeatTask` (SaaS self-discovery)
 
 Endpoints (all CORS-wrapped via `CorsUtils`):
 - `POST /api/printer/print` → `PrintHandler` → `PrintMessageHandler` → `ESCPOSPrinter`
+- `POST /api/printer/print-weekly-report` → `WeeklyReportHandler` → `ESCPOSPrinter.printWeeklyReport()`
 - `GET /api/health` → `HealthHandler` (returns `{"status":"UP","stationId":...}`)
 - `GET /api/scale/weight`, `GET /api/scale/status`, `POST /api/scale/connect`, `POST /api/scale/disconnect`, `GET /api/scale/ports`, `GET /api/station` → `ScaleRestServer`
 
@@ -48,7 +49,7 @@ Endpoints (all CORS-wrapped via `CorsUtils`):
    - Ticket width: **exactly 48 chars**.
    - Detail columns: `CANT(5) PRODUCTO(24) PRECIO(8) TOTAL(8)` = 45 + 3 spaces = 48.
    - Product names > 24 chars wrap to continuation lines.
-   - Text encoding: `ISO-8859-1` with PC850 charset command (`0x1B 0x74 0x02`).
+   - Text encoding: sale tickets and test page send `ISO-8859-1` bytes with PC850 charset command (`0x1B 0x74 0x02`). **These don't match:** under PC850, `é`/`á`/`ñ` (0xE9/0xE1/0xF1) print as `Ú`/`ß`/`±`. The weekly report encodes with `Charset.forName("IBM850")` (in `java.base`, survives jlink/jpackage), which prints accents correctly. Moving tickets to IBM850 is a pending one-line change.
 
 3. **Ticket routing:**
    - **Cash register** (`deliveryOrderId == null`): open drawer `0x1B 0x70 0x00 0x19 0xFA`, print header/details/totals, cut + feed `0x1D 0x56 0x42 0x03`.
@@ -59,10 +60,13 @@ Endpoints (all CORS-wrapped via `CorsUtils`):
 5. **Printer transport & fallback:**
    - If `printerPath` matches IPv4 regex (each octet 0–255) → direct network mode via `java.net.Socket` to `path:printerPort` (5s connect, 2s for `isAvailable()`).
    - Else → OS mode: Linux raw device file (`/dev/usb/lp*`), Windows `javax.print`.
-   - If `printerNetworkIp` is set AND `printerPath` is not an IP: cable is tried first; on `PrinterException`, agent logs `[WARN]` and retries via Ethernet at `networkIp:printerPort`. Applies to both `print()` and `printTestPage()`. `isAvailable()` returns true if either path is reachable.
+   - If `printerNetworkIp` is set AND `printerPath` is not an IP: cable is tried first; on `PrinterException`, agent logs `[WARN]` and retries via Ethernet at `networkIp:printerPort`. Applies to every print job (see `send()` below). `isAvailable()` returns true if either path is reachable.
    - When `printerPath` is already an IPv4, no fallback (already on Ethernet).
+   - All jobs (`print`, `printTestPage`, `printWeeklyReport`) go through one private `ESCPOSPrinter.send(byte[], description)`; never duplicate the transport branching.
 
 6. **Print endpoint contract:** `POST /api/printer/print` **always returns HTTP 200** with `{ticketId, success, error?}`. `id` is the sale folio: an 8-char hex String (e.g. `"5155558B"`), echoed back as `ticketId`. Empty body → `{ticketId:"-1", success:false, error:"Body vacio"}`. Unhandled exception → `{ticketId:"-1", success:false, error:"Error interno del servidor"}`. Only non-POST gets 405; OPTIONS gets 204.
+
+   **Weekly report** — `POST /api/printer/print-weekly-report` → `WeeklyReportHandler` → `ESCPOSPrinter.printWeeklyReport()`. Same CORS/405/204 rules, **always HTTP 200** with `{success, error?}` (no `ticketId`). Body = `WeeklyReportDTO {startDate, endDate (LocalDate "YYYY-MM-DD"), days: List<WeeklyReportDayDTO {dayName, date, collected}>, totalCollected, totalOnCredit (BigDecimal, sent as 2-decimal strings like "820.00"), totalTickets (int)}`. Errors: `"Body vacio"`, `"JSON invalido: ..."`, `"days es obligatorio"` (null/empty), `"Impresora no disponible o desconectada"`, `"Error de impresora: ..."`, `"Error interno del servidor"`. Prints: **no drawer**, centered business name + `RESUMEN SEMANAL` + `Del dd/MM/yyyy al dd/MM/yyyy`, one dot-leader line per day (`Lunes....$820.00`, exactly 48), `TOTAL COBRADO:` (double height + bold, never double width), `Fiados:`, `Tickets:`, `Impreso: dd/MM/yyyy HH:mm`, cut + feed. Money = `String.format(Locale.US, "$%,.2f")`. Caution: an agent older than this endpoint routes it to `PrintHandler` by prefix match (opens the drawer, prints an empty ticket, returns success).
 
 7. **CORS (every endpoint):** `Access-Control-Allow-Origin: *`, `Allow-Methods: GET, POST, OPTIONS`, `Allow-Headers: Content-Type, Authorization, Accept, Origin`. OPTIONS preflight → 204 with `Max-Age: 86400`.
 
