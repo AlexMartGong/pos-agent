@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -76,6 +77,15 @@ public class WeeklyReportHandler implements HttpHandler {
             return result("days es obligatorio");
         }
 
+        if (report.days().size() > 7) {
+            return result("days admite maximo 7 dias");
+        }
+
+        if (!isSaneAmount(report.totalCollected()) || !isSaneAmount(report.totalOnCredit())
+                || report.days().stream().anyMatch(d -> d != null && !isSaneAmount(d.collected()))) {
+            return result("Monto fuera de rango");
+        }
+
         if (!printer.isAvailable()) {
             logger.error("Impresora no disponible para resumen semanal");
             return result("Impresora no disponible o desconectada");
@@ -89,6 +99,11 @@ public class WeeklyReportHandler implements HttpHandler {
             logger.error("Error imprimiendo resumen semanal: {}", e.getMessage());
             return result("Error de impresora: " + e.getMessage());
         }
+    }
+
+    // "1e999999999" pesa 11 bytes pero %,.2f materializa mil millones de digitos (OOM); "1e-999999999" revienta setScale
+    private static boolean isSaneAmount(BigDecimal amount) {
+        return amount == null || (amount.scale() <= 10 && amount.precision() - amount.scale() <= 12);
     }
 
     /** error == null significa exito. */
