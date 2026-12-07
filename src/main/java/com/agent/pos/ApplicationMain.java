@@ -23,7 +23,7 @@ public class ApplicationMain {
 
     private static final DateTimeFormatter LOG_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    public static final String VERSION = "1.0.2";
+    public static final String VERSION = "1.1.0";
 
     public static void main(String[] args) throws Exception {
         log("INFO", "============================================");
