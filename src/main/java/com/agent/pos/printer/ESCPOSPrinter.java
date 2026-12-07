@@ -2,6 +2,8 @@ package com.agent.pos.printer;
 
 import com.agent.pos.dto.SaleDetailDTO;
 import com.agent.pos.dto.TicketDTO;
+import com.agent.pos.dto.WeeklyReportDTO;
+import com.agent.pos.dto.WeeklyReportDayDTO;
 
 import javax.print.*;
 import javax.print.attribute.HashPrintRequestAttributeSet;
@@ -14,9 +16,12 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 public class ESCPOSPrinter {
@@ -52,6 +57,10 @@ public class ESCPOSPrinter {
     private static final int TICKET_WIDTH = 48;
     private static final String SEPARATOR = "------------------------------------------------";
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
+    private static final DateTimeFormatter REPORT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter PRINTED_AT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    // ESC t 2 = PC850: ISO-8859-1 manda 'é' como 0xE9 (imprime 'Ú'); IBM850 la manda como 0x82. Vive en java.base.
+    private static final Charset PC850 = Charset.forName("IBM850");
 
     private final String businessName;
     private final String businessAddress;
@@ -97,31 +106,38 @@ public class ESCPOSPrinter {
     public void print(TicketDTO ticket) throws PrinterException, IOException {
         System.out.println("Generando comandos ESC/POS...");
 
-        byte[] commands = generateESCPOS(ticket);
+        send(generateESCPOS(ticket), "Ticket #" + ticket.id());
+    }
 
+    public void printWeeklyReport(WeeklyReportDTO report) throws PrinterException, IOException {
+        send(generateWeeklyReport(report), "Resumen semanal");
+    }
+
+    /** Unico transporte: red directa si printerPath es IPv4; si no, cable/OS con respaldo por Ethernet si networkIp esta configurado. */
+    private void send(byte[] data, String description) throws PrinterException {
         if (isNetworkPrinter()) {
-            printToNetworkPrinter(commands, printerPath, printerPort, "Ticket #" + ticket.id());
+            printToNetworkPrinter(data, printerPath, printerPort, description);
             return;
         }
 
         if (hasNetworkFallback()) {
             try {
                 if (IS_WINDOWS) {
-                    printToWindowsPrinter(commands, "Ticket #" + ticket.id());
+                    printToWindowsPrinter(data, description);
                 } else {
-                    printToLinuxDevice(commands, "Ticket #" + ticket.id());
+                    printToLinuxDevice(data, description);
                 }
             } catch (PrinterException e) {
                 System.out.println("[WARN] Impresion por cable fallo, intentando respaldo por Ethernet en " + networkIp);
-                printToNetworkPrinter(commands, networkIp, printerPort, "Ticket #" + ticket.id());
+                printToNetworkPrinter(data, networkIp, printerPort, description);
             }
             return;
         }
 
         if (IS_WINDOWS) {
-            printToWindowsPrinter(commands, "Ticket #" + ticket.id());
+            printToWindowsPrinter(data, description);
         } else {
-            printToLinuxDevice(commands, "Ticket #" + ticket.id());
+            printToLinuxDevice(data, description);
         }
     }
 
@@ -609,6 +625,73 @@ public class ESCPOSPrinter {
         return qty.toString();
     }
 
+    byte[] generateWeeklyReport(WeeklyReportDTO report) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+
+        buffer.write(INIT); // sin OPEN_DRAWER: es reporte, no cobro
+        buffer.write(CHARSET_PC850);
+        buffer.write(ALIGN_CENTER);
+
+        if (businessName != null && !businessName.isBlank()) {
+            buffer.write(BOLD_ON);
+            writeLine(buffer, businessName);
+            buffer.write(BOLD_OFF);
+        }
+        // ESC ! reinicia el bit de negrita: primero el tamano, despues ESC E
+        buffer.write(DOUBLE_HEIGHT_ON);
+        buffer.write(BOLD_ON);
+        writeLine(buffer, "RESUMEN SEMANAL");
+        buffer.write(NORMAL_SIZE);
+        buffer.write(BOLD_OFF);
+        if (report.startDate() != null && report.endDate() != null) {
+            writeLine(buffer, "Del " + report.startDate().format(REPORT_DATE) + " al " + report.endDate().format(REPORT_DATE));
+        }
+        buffer.write(ALIGN_LEFT);
+        writeLine(buffer, SEPARATOR);
+
+        for (WeeklyReportDayDTO day : report.days()) {
+            writeLine(buffer, leaderLine(day.dayName(), formatMoney(day.collected()), '.'));
+        }
+        writeLine(buffer, SEPARATOR);
+
+        // Solo doble altura: doble ancho partiria la linea a 24 columnas
+        buffer.write(DOUBLE_HEIGHT_ON);
+        buffer.write(BOLD_ON);
+        writeLine(buffer, leaderLine("TOTAL COBRADO:", formatMoney(report.totalCollected()), ' '));
+        buffer.write(NORMAL_SIZE);
+        buffer.write(BOLD_OFF);
+        writeLine(buffer, leaderLine("Fiados:", formatMoney(report.totalOnCredit()), ' '));
+        writeLine(buffer, leaderLine("Tickets:", String.valueOf(report.totalTickets()), ' '));
+
+        buffer.write(LINE_FEED);
+        buffer.write(ALIGN_CENTER);
+        writeLine(buffer, "Impreso: " + LocalDateTime.now().format(PRINTED_AT));
+        buffer.write(ALIGN_LEFT);
+        buffer.write(LINE_FEED);
+        buffer.write(CUT_PAPER_FEED);
+
+        return buffer.toByteArray();
+    }
+
+    /** label + relleno + value = exactamente TICKET_WIDTH; el label se trunca si no cabe. */
+    private static String leaderLine(String label, String value, char fill) {
+        // dayName viene del cliente: sin quitar ESC/GS podria inyectar comandos (ej. abrir cajon) y romper el ancho
+        label = label != null ? label.replaceAll("\\p{Cntrl}", "") : "";
+        int maxLabel = Math.max(0, TICKET_WIDTH - value.length() - 1);
+        if (label.length() > maxLabel) label = label.substring(0, maxLabel);
+        return label + String.valueOf(fill).repeat(TICKET_WIDTH - label.length() - value.length()) + value;
+    }
+
+    // Locale.US fijo: en un Windows es_ES saldria "1.000,00"
+    private static String formatMoney(BigDecimal amount) {
+        return String.format(Locale.US, "$%,.2f", amount != null ? amount : BigDecimal.ZERO);
+    }
+
+    private static void writeLine(ByteArrayOutputStream buffer, String text) throws IOException {
+        buffer.write(text.getBytes(PC850));
+        buffer.write(LINE_FEED);
+    }
+
     public void printTestPage() throws PrinterException, IOException {
         System.out.println("Generando página de prueba...");
 
@@ -659,24 +742,7 @@ public class ESCPOSPrinter {
 
         buffer.write(CUT_PAPER_FEED);
 
-        if (isNetworkPrinter()) {
-            printToNetworkPrinter(buffer.toByteArray(), printerPath, printerPort, "Pagina de prueba");
-        } else if (hasNetworkFallback()) {
-            try {
-                if (IS_WINDOWS) {
-                    printToWindowsPrinter(buffer.toByteArray(), "Pagina de prueba");
-                } else {
-                    printToLinuxDevice(buffer.toByteArray(), "Pagina de prueba");
-                }
-            } catch (PrinterException e) {
-                System.out.println("[WARN] Impresion por cable fallo, intentando respaldo por Ethernet en " + networkIp);
-                printToNetworkPrinter(buffer.toByteArray(), networkIp, printerPort, "Pagina de prueba");
-            }
-        } else if (IS_WINDOWS) {
-            printToWindowsPrinter(buffer.toByteArray(), "Pagina de prueba");
-        } else {
-            printToLinuxDevice(buffer.toByteArray(), "Pagina de prueba");
-        }
+        send(buffer.toByteArray(), "Pagina de prueba");
     }
 
     public boolean isAvailable() {

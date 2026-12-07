@@ -30,13 +30,14 @@ Single `HttpServer` on `0.0.0.0:8081` (bind to `0.0.0.0` is required — mobile 
 Package layout (domain, not flat):
 - `com.agent.pos` — `ApplicationMain` (wiring, lifecycle, shutdown hook, heartbeat scheduler)
 - `com.agent.pos.config` — `AppConfig` (immutable, builder, `load(args)` factory), `CorsUtils`
-- `com.agent.pos.printer` — `PrintHandler`, `PrintMessageHandler`, `ESCPOSPrinter`, `PrintResult`
+- `com.agent.pos.printer` — `PrintHandler`, `PrintMessageHandler`, `WeeklyReportHandler`, `ESCPOSPrinter`, `PrintResult`
 - `com.agent.pos.scale` — `ScaleRestServer`, `TorreyScaleController`, `HealthHandler`
-- `com.agent.pos.dto` — `TicketDTO`, `SaleDetailDTO` (Jackson records, `@JsonIgnoreProperties(ignoreUnknown=true)`)
+- `com.agent.pos.dto` — `TicketDTO`, `SaleDetailDTO`, `WeeklyReportDTO`, `WeeklyReportDayDTO` (Jackson records, `@JsonIgnoreProperties(ignoreUnknown=true)`)
 - `com.agent.pos.network` — `HeartbeatTask` (SaaS self-discovery)
 
 Endpoints (all CORS-wrapped via `CorsUtils`):
 - `POST /api/printer/print` → `PrintHandler` → `PrintMessageHandler` → `ESCPOSPrinter`
+- `POST /api/printer/print-weekly-report` → `WeeklyReportHandler` → `ESCPOSPrinter.printWeeklyReport()`
 - `GET /api/health` → `HealthHandler` (returns `{"status":"UP","stationId":...}`)
 - `GET /api/scale/weight`, `GET /api/scale/status`, `POST /api/scale/connect`, `POST /api/scale/disconnect`, `GET /api/scale/ports`, `GET /api/station` → `ScaleRestServer`
 
@@ -48,7 +49,7 @@ Endpoints (all CORS-wrapped via `CorsUtils`):
    - Ticket width: **exactly 48 chars**.
    - Detail columns: `CANT(5) PRODUCTO(24) PRECIO(8) TOTAL(8)` = 45 + 3 spaces = 48.
    - Product names > 24 chars wrap to continuation lines.
-   - Text encoding: `ISO-8859-1` with PC850 charset command (`0x1B 0x74 0x02`).
+   - Text encoding: sale tickets and test page send `ISO-8859-1` bytes with PC850 charset command (`0x1B 0x74 0x02`). **These don't match:** under PC850, `é`/`á`/`ñ` (0xE9/0xE1/0xF1) print as `Ú`/`ß`/`±`. The weekly report encodes with `Charset.forName("IBM850")` (in `java.base`, survives jlink/jpackage), which prints accents correctly. Moving tickets to IBM850 is a pending one-line change.
 
 3. **Ticket routing:**
    - **Cash register** (`deliveryOrderId == null`): open drawer `0x1B 0x70 0x00 0x19 0xFA`, print header/details/totals, cut + feed `0x1D 0x56 0x42 0x03`.
@@ -59,23 +60,26 @@ Endpoints (all CORS-wrapped via `CorsUtils`):
 5. **Printer transport & fallback:**
    - If `printerPath` matches IPv4 regex (each octet 0–255) → direct network mode via `java.net.Socket` to `path:printerPort` (5s connect, 2s for `isAvailable()`).
    - Else → OS mode: Linux raw device file (`/dev/usb/lp*`), Windows `javax.print`.
-   - If `printerNetworkIp` is set AND `printerPath` is not an IP: cable is tried first; on `PrinterException`, agent logs `[WARN]` and retries via Ethernet at `networkIp:printerPort`. Applies to both `print()` and `printTestPage()`. `isAvailable()` returns true if either path is reachable.
+   - If `printerNetworkIp` is set AND `printerPath` is not an IP: cable is tried first; on `PrinterException`, agent logs `[WARN]` and retries via Ethernet at `networkIp:printerPort`. Applies to every print job (see `send()` below). `isAvailable()` returns true if either path is reachable.
    - When `printerPath` is already an IPv4, no fallback (already on Ethernet).
+   - All jobs (`print`, `printTestPage`, `printWeeklyReport`) go through one private `ESCPOSPrinter.send(byte[], description)`; never duplicate the transport branching.
 
 6. **Print endpoint contract:** `POST /api/printer/print` **always returns HTTP 200** with `{ticketId, success, error?}`. `id` is the sale folio: an 8-char hex String (e.g. `"5155558B"`), echoed back as `ticketId`. Empty body → `{ticketId:"-1", success:false, error:"Body vacio"}`. Unhandled exception → `{ticketId:"-1", success:false, error:"Error interno del servidor"}`. Only non-POST gets 405; OPTIONS gets 204.
+
+   **Weekly report** — `POST /api/printer/print-weekly-report` → `WeeklyReportHandler` → `ESCPOSPrinter.printWeeklyReport()`. Same CORS/405/204 rules, **always HTTP 200** with `{success, error?}` (no `ticketId`). Body = `WeeklyReportDTO {startDate, endDate (LocalDate "YYYY-MM-DD"), days: List<WeeklyReportDayDTO {dayName, date, collected}>, totalCollected, totalOnCredit (BigDecimal, sent as 2-decimal strings like "820.00"), totalTickets (int)}`. Errors: `"Body vacio"`, `"JSON invalido: ..."`, `"days es obligatorio"` (null/empty), `"days admite maximo 7 dias"`, `"Monto fuera de rango"` (any amount with scale > 10 or > 12 integer digits — a short `"1e999999999"` would make `%,.2f` OOM the agent), `"Impresora no disponible o desconectada"`, `"Error de impresora: ..."`, `"Error interno del servidor"`. Prints: **no drawer**, centered business name + `RESUMEN SEMANAL` + `Del dd/MM/yyyy al dd/MM/yyyy`, one dot-leader line per day (`Lunes....$820.00`, exactly 48), `TOTAL COBRADO:` (double height + bold, never double width), `Fiados:`, `Tickets:`, `Impreso: dd/MM/yyyy HH:mm`, cut + feed. Money = `String.format(Locale.US, "$%,.2f")`. Caution: an agent older than this endpoint routes it to `PrintHandler` by prefix match (opens the drawer, prints an empty ticket, returns success).
 
 7. **CORS (every endpoint):** `Access-Control-Allow-Origin: *`, `Allow-Methods: GET, POST, OPTIONS`, `Allow-Headers: Content-Type, Authorization, Accept, Origin`. OPTIONS preflight → 204 with `Max-Age: 86400`.
 
 8. **Scale:** `TorreyScaleController` polls via `jSerialComm` (9600 8N1, command `0x57`) every 100ms on daemon thread `scale-polling`. 3 consecutive identical readings = stable. 5 consecutive read errors = auto-disconnect, polling stops. `/api/scale/weight` returns 503 if disabled/disconnected, 500 on read error, 200 on success. Cached readings older than 3s are marked unstable.
 
 9. **Heartbeat (self-discovery + self-update):** `HeartbeatTask` (`com.agent.pos.network`) reports the agent's URL to the SaaS every 5 min so the frontend can discover it dynamically.
-   - `PUT {SAAS_API_URL}/agent/stations/{STATION_ID}/url` with body `{"url":"http://{localIp}:{httpPort}","currentVersion":"{ApplicationMain.VERSION}"}` and header `X-Agent-Key: {AGENT_API_KEY}`. `VERSION` is `public static final String` on `ApplicationMain` (currently `"1.0.0"`).
+   - `PUT {SAAS_API_URL}/agent/stations/{STATION_ID}/url` with body `{"url":"http://{localIp}:{httpPort}","currentVersion":"{ApplicationMain.VERSION}"}` and header `X-Agent-Key: {AGENT_API_KEY}`. `VERSION` is `public static final String` on `ApplicationMain` (read the current value there; not duplicated here so it can't go stale).
    - LAN IP resolved via `DatagramSocket` connected to `8.8.8.8:10002` (no real traffic sent) to force the OS routing table to return the real interface IP — avoids `127.0.1.1` that `InetAddress.getLocalHost()` returns on Linux when `/etc/hosts` maps the hostname to loopback. Falls back to `InetAddress.getLocalHost().getHostAddress()` offline.
    - Runs once at startup, then every 5 min via `ScheduledExecutorService` (daemon). 5s connect + 5s request timeout. The shared `HttpClient` is built with `.followRedirects(HttpClient.Redirect.NORMAL)` — required so the self-update download follows GitHub's 302 to the asset CDN (`release-assets.githubusercontent.com`). Without it the empty 302 body is written to the jar (SHA-256 of empty input = `e3b0c4...b855`, never matches). All failures caught and logged — never crashes the agent.
    - If `STATION_ID` is blank/null, heartbeat is **disabled** with a WARN log.
    - **Self-update:** on HTTP 200 the body is parsed into record `AgentUpdateResponse {updateAvailable, downloadUrl, sha256}` (Jackson, ignore-unknown). If `updateAvailable`, a daemon thread `agent-updater` (guarded by `AtomicBoolean`) streams `downloadUrl` → `pos-agent-next.jar` (working dir) via `BodyHandlers.ofFile`, computes SHA-256 (`MessageDigest`), and compares case-insensitively. **Match** → log + `System.exit(1)` (non-zero so WinSW `onfailure restart` fires). **Mismatch/error** → WARN + `Files.deleteIfExists(pos-agent-next.jar)`, old agent stays up. Every step try-caught; never breaks the heartbeat.
    - **Update wrapper:** WinSW `<executable>` is `run-agent.bat` (generated by `build-service-package.{sh,bat}` into the dist). On each start it swaps `pos-agent-next.jar` → `pos-agent.jar` (if present), then runs `java -Xmx256m -jar pos-agent.jar`. `service/pos-printer-agent.xml` uses `<onfailure action="restart" delay="5 sec"/>` + `<resetfailure>10 sec</resetfailure>`. The non-zero exit from a verified update is what triggers WinSW to relaunch the wrapper and apply the swap.
-   - **Release pipeline (producer):** `.github/workflows/release.yml` fires on `v*` tag pushes — builds with `./mvnw clean package -DskipTests`, writes `sha256sum target/pos-agent.jar` → `target/sha256.txt`, and publishes a GitHub Release (`softprops/action-gh-release@v2`) with assets `pos-agent.jar` + `sha256.txt`. The SaaS hands the jar asset URL back as `downloadUrl` and the plain-hex `sha256.txt` as `sha256` in the heartbeat response. The tag (`v1.0.0`) and `ApplicationMain.VERSION` are bumped by hand — keep them in sync.
+   - **Release pipeline (producer):** `.github/workflows/release.yml` fires on `v*` tag pushes — builds with `./mvnw clean package -DskipTests`, writes `sha256sum target/pos-agent.jar` → `target/sha256.txt`, and publishes a GitHub Release (`softprops/action-gh-release@v2`) with assets `pos-agent.jar` + `sha256.txt`. The SaaS hands the jar asset URL back as `downloadUrl` and the plain-hex `sha256.txt` as `sha256` in the heartbeat response. The tag (`vX.Y.Z`) and `ApplicationMain.VERSION` are bumped by hand and **must match**: the first workflow step fails the release if `VERSION != tag` (minus `v`). A mismatch causes an infinite update loop — the SaaS compares the latest release tag to the reported `currentVersion`, so a jar that under-reports its version re-downloads itself and `exit(1)`s on every start (happened with `v1.0.1` shipped as `"1.0.0"`). Release flow: bump `VERSION` → commit → tag that same commit → push the tag.
 
 10. **Cross-platform:** Linux/Ubuntu (raw `/dev/usb/lp*`, `/dev/ttyACM*`), Windows (`javax.print` or WinSW service via `service/`), Ethernet (`java.net.Socket` to port 9100 or custom `printerPort`).
 
