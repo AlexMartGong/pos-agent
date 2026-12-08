@@ -12,9 +12,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Properties;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -23,11 +26,11 @@ public class ApplicationMain {
 
     private static final DateTimeFormatter LOG_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = loadVersion();
 
     public static void main(String[] args) throws Exception {
         log("INFO", "============================================");
-        log("INFO", "POS AGENT (REST)");
+        log("INFO", "POS AGENT (REST) v" + VERSION);
         log("INFO", "============================================");
 
         AppConfig config = AppConfig.load(args);
@@ -111,6 +114,20 @@ public class ApplicationMain {
         }));
 
         Thread.currentThread().join();
+    }
+
+    // La version sale de pom.xml (resource filtering)
+    private static String loadVersion() {
+        Properties props = new Properties();
+        try (InputStream in = ApplicationMain.class.getResourceAsStream("version.properties")) {
+            if (in != null) {
+                props.load(in);
+            }
+        } catch (IOException e) {
+            log("WARN", "No se pudo leer version.properties: " + e.getMessage());
+        }
+        String version = props.getProperty("version", "").trim();
+        return version.isEmpty() || version.startsWith("${") ? "0.0.0-dev" : version;
     }
 
     private static void log(String level, String message) {

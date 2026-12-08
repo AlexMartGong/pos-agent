@@ -6,7 +6,7 @@
 
     <groupId>com.agent</groupId>
     <artifactId>pos-agent</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>POS Agent</name>
@@ -51,6 +51,22 @@
     </dependencies>
 
     <build>
+        <resources>
+            <!-- Solo version.properties se filtra: filtrar binarios los corrompe -->
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>com/agent/pos/version.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes>
+                    <exclude>com/agent/pos/version.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

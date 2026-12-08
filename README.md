@@ -133,17 +133,9 @@ If `station.id` is blank, heartbeat is disabled and a WARN is logged at startup.
 
 ## Releases (CI/CD)
 
-`.github/workflows/release.yml` builds and publishes the agent automatically. Push a tag to cut a release:
+Releases are automated with [release-please](https://github.com/googleapis/release-please-action). Merge Conventional Commits (`feat:`, `fix:`) into `master`; release-please opens a release PR that bumps the version in `pom.xml` (the single source of truth). Merging that PR creates the `vX.Y.Z` tag and GitHub Release, and the same workflow builds and uploads **`pos-agent.jar`** and **`sha256.txt`**. Don't edit the version or push tags by hand.
 
-```
-git tag v1.0.0 && git push origin v1.0.0
-```
-
-On any `v*` tag the workflow: builds with `./mvnw clean package -DskipTests`, computes `sha256sum target/pos-agent.jar` → `target/sha256.txt`, and publishes a GitHub Release (`softprops/action-gh-release@v2`) with assets **`pos-agent.jar`** and **`sha256.txt`** (the SHA-256 in the release body too).
-
-This is the producer side of the silent self-update loop: the SaaS serves the jar asset URL as `downloadUrl` and the `sha256.txt` contents as `sha256` in the heartbeat response; the agent verifies that hash before swapping. The plain hex in `sha256.txt` matches the agent's case-insensitive comparison.
-
-> The tag (`v1.0.0`) and `ApplicationMain.VERSION` are versioned by hand — bump both together.
+This is the producer side of the silent self-update loop: the SaaS serves the jar asset URL as `downloadUrl` and the `sha256.txt` contents as `sha256` in the heartbeat response; the agent verifies that hash before swapping.
 
 ## Project layout
 

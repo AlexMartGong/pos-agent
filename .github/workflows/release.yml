@@ -2,28 +2,31 @@ name: Build and Release VentaCore Agent
 
 on:
   push:
-    tags:
-      - 'v*' # Se dispara automáticamente al subir un tag como v1.0.0, v1.0.1, etc.
+    branches:
+      - master
+
+permissions:
+  contents: write       # tag, Release y assets
+  pull-requests: write  # PR de release
+  issues: write         # etiquetas autorelease:*
 
 jobs:
-  build-and-release:
+  release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write     # crear Release + subir assets (evita 403)
-
     steps:
-    - name: Checkout del código
-      uses: actions/checkout@v4
+    # Sin "release-type": si se pasa, la accion ignora release-please-config.json
+    - uses: googleapis/release-please-action@v4
+      id: release
 
-    # Si el tag no coincide con VERSION, los agentes se re-actualizan sin fin (paso con v1.0.1 publicado con VERSION "1.0.0")
-    - name: Verificar que VERSION coincide con el tag
-      run: |
-        grep -qF "VERSION = \"${GITHUB_REF_NAME#v}\"" src/main/java/com/agent/pos/ApplicationMain.java || {
-          echo "::error::ApplicationMain.VERSION no coincide con el tag $GITHUB_REF_NAME"
-          exit 1
-        }
+    # Todo en el mismo job: los tags creados con GITHUB_TOKEN no disparan otros workflows
+    - name: Checkout del tag
+      if: steps.release.outputs.release_created == 'true'
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ steps.release.outputs.tag_name }}
 
     - name: Configurar JDK 17
+      if: steps.release.outputs.release_created == 'true'
       uses: actions/setup-java@v4
       with:
         java-version: '17'
@@ -31,36 +34,28 @@ jobs:
         cache: 'maven'
 
     - name: Compilar con Maven
+      if: steps.release.outputs.release_created == 'true'
+      run: ./mvnw clean package -DskipTests -q
+
+    # Si el JAR no reporta la version del tag, los agentes se re-actualizan sin fin
+    - name: Verificar que la version del JAR coincide con el tag
+      if: steps.release.outputs.release_created == 'true'
+      env:
+        TAG: ${{ steps.release.outputs.tag_name }}
       run: |
-        if [ -f "./mvnw" ]; then
-          ./mvnw clean package -DskipTests -q
-        else
-          mvn clean package -DskipTests -q
+        echo 'class V { public static void main(String[] a) { System.out.print(com.agent.pos.ApplicationMain.VERSION); } }' > "$RUNNER_TEMP/V.java"
+        ACTUAL=$(java -cp target/pos-agent.jar "$RUNNER_TEMP/V.java")
+        if [ "v$ACTUAL" != "$TAG" ]; then
+          echo "::error::La version del JAR ($ACTUAL) no coincide con el tag $TAG"
+          exit 1
         fi
 
-    - name: Calcular Hash SHA-256 del JAR
-      id: calc_sha
-      run: |
-        # Calcular el hash plano del archivo final target/pos-agent.jar
-        sha256sum target/pos-agent.jar | awk '{print $1}' > target/sha256.txt
-        # Exponer el hash como variable de entorno de GitHub
-        echo "SHA256=$(cat target/sha256.txt)" >> $GITHUB_ENV
-
-    - name: Crear GitHub Release y Subir Assets
-      uses: softprops/action-gh-release@v2
-      with:
-        files: |
-          target/pos-agent.jar
-          target/sha256.txt
-        body: |
-          ## VentaCore POS Agent - Versión ${{ github.ref_name }}
-
-          ### Hash de seguridad (SHA-256)
-          `${{ env.SHA256 }}`
-
-          ### Cambios incluidos
-          * Actualización automática de componentes y correcciones de estabilidad en periféricos de hardware.
-        draft: false
-        prerelease: false
+    - name: Calcular SHA-256 y subir assets
+      if: steps.release.outputs.release_created == 'true'
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ steps.release.outputs.tag_name }}
+      run: |
+        # Solo el hex: el agente compara el contenido completo de sha256.txt
+        sha256sum target/pos-agent.jar | awk '{print $1}' > target/sha256.txt
+        gh release upload "$TAG" target/pos-agent.jar target/sha256.txt --clobber
