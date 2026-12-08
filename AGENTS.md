@@ -50,7 +50,7 @@ Environment Variables > `config.properties` file > Hardcoded defaults. Key env v
 - **Ticket width: exactly 48 characters**
 - **Detail line columns:** `CANT(5) PRODUCTO(24) PRECIO(8) TOTAL(8)` = 45 chars + 3 spaces = 48
 - Product names > 24 chars wrap to continuation lines (split at word boundaries, hard-cut at 24)
-- Text encoding: sale tickets and test page send `ISO-8859-1` bytes with PC850 charset command (`0x1B 0x74 0x02`). **These don't match:** under PC850, `é`/`á`/`ñ` (0xE9/0xE1/0xF1) print as `Ú`/`ß`/`±`. The weekly report encodes with `Charset.forName("IBM850")` (in `java.base`, survives jlink/jpackage), which prints accents correctly. Moving tickets to IBM850 is a pending one-line change.
+- Text encoding: every print job (sale tickets, test page, weekly report) sends the PC850 charset command (`0x1B 0x74 0x02`) and encodes text with the single `PC850` constant in `ESCPOSPrinter` = `Charset.forName("IBM850")` (in `java.base`, survives jlink/jpackage). Never use `ISO-8859-1`: under PC850 its `é`/`á`/`ñ` bytes (0xE9/0xE1/0xF1) print as `Ú`/`ß`/`±`.
 
 ### Ticket routing
 - **Cash register ticket** (`deliveryOrderId == null`): opens cash drawer `0x1B 0x70 0x00 0x19 0xFA`, prints header/details/totals, cuts with feed `0x1D 0x56 0x42 0x03`

@@ -17,7 +17,6 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -267,12 +266,12 @@ public class ESCPOSPrinter {
 
         writeTicketInfoCashRegister(buffer, ticket);
 
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
 
         writeDetails(buffer, ticket.saleDetails());
 
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
 
         writeTotals(buffer, ticket);
@@ -297,7 +296,7 @@ public class ESCPOSPrinter {
         buffer.write(ALIGN_CENTER);
         buffer.write(BOLD_ON);
         buffer.write(DOUBLE_SIZE_ON);
-        buffer.write("PEDIDO A DOMICILIO".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("PEDIDO A DOMICILIO".getBytes(PC850));
         buffer.write(NORMAL_SIZE);
         buffer.write(BOLD_OFF);
         buffer.write(LINE_FEED);
@@ -305,12 +304,12 @@ public class ESCPOSPrinter {
 
         writeTicketInfoDelivery(buffer, ticket);
 
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
 
         writeDetails(buffer, ticket.saleDetails());
 
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
 
         writeTotals(buffer, ticket);
@@ -327,27 +326,27 @@ public class ESCPOSPrinter {
         buffer.write(ALIGN_LEFT);
 
         buffer.write(BOLD_ON);
-        buffer.write(("TICKET #" + ticket.id()).getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(("TICKET #" + ticket.id()).getBytes(PC850));
         buffer.write(BOLD_OFF);
         buffer.write(LINE_FEED);
 
         if (ticket.datetime() != null) {
-            buffer.write(("Fecha: " + ticket.datetime().format(DATE_FORMAT)).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Fecha: " + ticket.datetime().format(DATE_FORMAT)).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.employeeName() != null) {
-            buffer.write(("Cajero: " + ticket.employeeName()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Cajero: " + ticket.employeeName()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.customerName() != null && !ticket.customerName().isEmpty()) {
-            buffer.write(("Cliente: " + ticket.customerName()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Cliente: " + ticket.customerName()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.paymentMethodName() != null) {
-            buffer.write(("Pago: " + ticket.paymentMethodName()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Pago: " + ticket.paymentMethodName()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
@@ -359,44 +358,44 @@ public class ESCPOSPrinter {
 
         buffer.write(BOLD_ON);
         buffer.write(DOUBLE_HEIGHT_ON);
-        buffer.write(("PEDIDO #" + ticket.deliveryOrderId()).getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(("PEDIDO #" + ticket.deliveryOrderId()).getBytes(PC850));
         buffer.write(NORMAL_SIZE);
         buffer.write(BOLD_OFF);
         buffer.write(LINE_FEED);
 
-        buffer.write(("Ticket Venta: #" + ticket.id()).getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(("Ticket Venta: #" + ticket.id()).getBytes(PC850));
         buffer.write(LINE_FEED);
 
         if (ticket.datetime() != null) {
-            buffer.write(("Fecha: " + ticket.datetime().format(DATE_FORMAT)).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Fecha: " + ticket.datetime().format(DATE_FORMAT)).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         buffer.write(LINE_FEED);
 
         buffer.write(BOLD_ON);
-        buffer.write("-------- DATOS DEL CLIENTE --------------------".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("-------- DATOS DEL CLIENTE --------------------".getBytes(PC850));
         buffer.write(BOLD_OFF);
         buffer.write(LINE_FEED);
 
         if (ticket.customerName() != null && !ticket.customerName().isEmpty()) {
-            buffer.write(("Nombre: " + ticket.customerName()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Nombre: " + ticket.customerName()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.customerDiscount() != null && ticket.customerDiscount().compareTo(BigDecimal.ZERO) > 0) {
-            buffer.write(("Descuento Cliente: " + formatPrice(ticket.customerDiscount())).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Descuento Cliente: " + formatPrice(ticket.customerDiscount())).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.customerPhone() != null && !ticket.customerPhone().isEmpty()) {
-            buffer.write(("Telefono: " + ticket.customerPhone()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Telefono: " + ticket.customerPhone()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.deliveryAddress() != null && !ticket.deliveryAddress().isEmpty()) {
             buffer.write(BOLD_ON);
-            buffer.write("Direccion:".getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write("Direccion:".getBytes(PC850));
             buffer.write(BOLD_OFF);
             buffer.write(LINE_FEED);
             writeWrappedText(buffer, ticket.deliveryAddress());
@@ -405,12 +404,12 @@ public class ESCPOSPrinter {
         buffer.write(LINE_FEED);
 
         if (ticket.employeeName() != null) {
-            buffer.write(("Atendio: " + ticket.employeeName()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Atendio: " + ticket.employeeName()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.paymentMethodName() != null) {
-            buffer.write(("Forma de Pago: " + ticket.paymentMethodName()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Forma de Pago: " + ticket.paymentMethodName()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
@@ -423,7 +422,7 @@ public class ESCPOSPrinter {
         int start = 0;
         while (start < text.length()) {
             int end = Math.min(start + ESCPOSPrinter.TICKET_WIDTH, text.length());
-            buffer.write(text.substring(start, end).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(text.substring(start, end).getBytes(PC850));
             buffer.write(LINE_FEED);
             start = end;
         }
@@ -436,12 +435,12 @@ public class ESCPOSPrinter {
 
         if (ticket.notes() != null && !ticket.notes().isEmpty()) {
             buffer.write(LINE_FEED);
-            buffer.write(("Nota: " + ticket.notes()).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Nota: " + ticket.notes()).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         buffer.write(LINE_FEED);
-        buffer.write("Gracias por su compra!".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("Gracias por su compra!".getBytes(PC850));
         buffer.write(LINE_FEED);
         buffer.write(ALIGN_LEFT);
     }
@@ -453,16 +452,16 @@ public class ESCPOSPrinter {
         if (ticket.notes() != null && !ticket.notes().isEmpty()) {
             buffer.write(LINE_FEED);
             buffer.write(BOLD_ON);
-            buffer.write("NOTAS:".getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write("NOTAS:".getBytes(PC850));
             buffer.write(BOLD_OFF);
             buffer.write(LINE_FEED);
             writeWrappedText(buffer, ticket.notes());
         }
 
         buffer.write(LINE_FEED);
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
-        buffer.write("Gracias por su preferencia!".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("Gracias por su preferencia!".getBytes(PC850));
         buffer.write(LINE_FEED);
         buffer.write(ALIGN_LEFT);
     }
@@ -474,16 +473,16 @@ public class ESCPOSPrinter {
 
         buffer.write(ALIGN_CENTER);
         buffer.write(DOUBLE_SIZE_ON);
-        buffer.write(name.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(name.getBytes(PC850));
         buffer.write(LINE_FEED);
         buffer.write(NORMAL_SIZE);
 
         if (address != null && !address.isEmpty()) {
-            buffer.write(address.getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(address.getBytes(PC850));
             buffer.write(LINE_FEED);
         }
         if (phone != null && !phone.isEmpty()) {
-            buffer.write(("WhatsApp: " + phone).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("WhatsApp: " + phone).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
         buffer.write(LINE_FEED);
@@ -498,16 +497,16 @@ public class ESCPOSPrinter {
 
     private void writeDetails(ByteArrayOutputStream buffer, List<SaleDetailDTO> details) throws IOException {
         if (details == null || details.isEmpty()) {
-            buffer.write("(Sin productos)".getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write("(Sin productos)".getBytes(PC850));
             buffer.write(LINE_FEED);
             return;
         }
 
         buffer.write(BOLD_ON);
-        buffer.write(formatDetailLine("CANT", "PRODUCTO", "PRECIO", "TOTAL").getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(formatDetailLine("CANT", "PRODUCTO", "PRECIO", "TOTAL").getBytes(PC850));
         buffer.write(BOLD_OFF);
         buffer.write(LINE_FEED);
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
 
         for (SaleDetailDTO detail : details) {
@@ -517,16 +516,16 @@ public class ESCPOSPrinter {
             String total = formatPrice(detail.subtotal());
 
             if (productName.length() <= 24) {
-                buffer.write(formatDetailLine(qty, productName, unitPrice, total).getBytes(StandardCharsets.ISO_8859_1));
+                buffer.write(formatDetailLine(qty, productName, unitPrice, total).getBytes(PC850));
                 buffer.write(LINE_FEED);
             } else {
                 List<String> lines = splitProductName(productName);
 
-                buffer.write(formatDetailLine(qty, lines.get(0), unitPrice, total).getBytes(StandardCharsets.ISO_8859_1));
+                buffer.write(formatDetailLine(qty, lines.get(0), unitPrice, total).getBytes(PC850));
                 buffer.write(LINE_FEED);
 
                 for (int i = 1; i < lines.size(); i++) {
-                    buffer.write(formatDetailLine("", lines.get(i), "", "").getBytes(StandardCharsets.ISO_8859_1));
+                    buffer.write(formatDetailLine("", lines.get(i), "", "").getBytes(PC850));
                     buffer.write(LINE_FEED);
                 }
             }
@@ -564,28 +563,28 @@ public class ESCPOSPrinter {
     private void writeTotals(ByteArrayOutputStream buffer, TicketDTO ticket) throws IOException {
         buffer.write(ALIGN_RIGHT);
 
-        buffer.write(("Subtotal: $" + formatPrice(ticket.subtotal())).getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(("Subtotal: $" + formatPrice(ticket.subtotal())).getBytes(PC850));
         buffer.write(LINE_FEED);
 
         if (ticket.discountAmount() != null && ticket.discountAmount().compareTo(BigDecimal.ZERO) > 0) {
-            buffer.write(("Descuento: -$" + formatPrice(ticket.discountAmount())).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Descuento: -$" + formatPrice(ticket.discountAmount())).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         buffer.write(BOLD_ON);
         buffer.write(DOUBLE_HEIGHT_ON);
-        buffer.write(("TOTAL: $" + formatPrice(ticket.total())).getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(("TOTAL: $" + formatPrice(ticket.total())).getBytes(PC850));
         buffer.write(NORMAL_SIZE);
         buffer.write(BOLD_OFF);
         buffer.write(LINE_FEED);
 
         if (ticket.amountTendered() != null && ticket.amountTendered().compareTo(BigDecimal.ZERO) > 0) {
-            buffer.write(("Recibido: $" + formatPrice(ticket.amountTendered())).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Recibido: $" + formatPrice(ticket.amountTendered())).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
         if (ticket.changeDue() != null && ticket.changeDue().compareTo(BigDecimal.ZERO) > 0) {
-            buffer.write(("Cambio: $" + formatPrice(ticket.changeDue())).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Cambio: $" + formatPrice(ticket.changeDue())).getBytes(PC850));
             buffer.write(LINE_FEED);
         }
 
@@ -711,31 +710,31 @@ public class ESCPOSPrinter {
         buffer.write(ALIGN_CENTER);
 
         buffer.write(DOUBLE_SIZE_ON);
-        buffer.write("PRINT TEST".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("PRINT TEST".getBytes(PC850));
         buffer.write(NORMAL_SIZE);
         buffer.write(LINE_FEED);
         buffer.write(LINE_FEED);
 
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
 
-        buffer.write("POS Printer Agent".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("POS Printer Agent".getBytes(PC850));
         buffer.write(LINE_FEED);
-        buffer.write("Connection successful!".getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write("Connection successful!".getBytes(PC850));
         buffer.write(LINE_FEED);
         buffer.write(LINE_FEED);
 
         if (isNetworkPrinter()) {
-            buffer.write("Sistema: Red (Ethernet)".getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write("Sistema: Red (Ethernet)".getBytes(PC850));
         } else {
-            buffer.write(("Sistema: " + (IS_WINDOWS ? "Windows" : "Linux")).getBytes(StandardCharsets.ISO_8859_1));
+            buffer.write(("Sistema: " + (IS_WINDOWS ? "Windows" : "Linux")).getBytes(PC850));
         }
         buffer.write(LINE_FEED);
-        buffer.write(("Impresora: " + printerInfo).getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(("Impresora: " + printerInfo).getBytes(PC850));
         buffer.write(LINE_FEED);
         buffer.write(LINE_FEED);
 
-        buffer.write(SEPARATOR.getBytes(StandardCharsets.ISO_8859_1));
+        buffer.write(SEPARATOR.getBytes(PC850));
         buffer.write(LINE_FEED);
         buffer.write(LINE_FEED);
         buffer.write(LINE_FEED);

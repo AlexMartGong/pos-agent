@@ -93,7 +93,7 @@ The print endpoint auto-detects the type from `TicketDTO`:
 - **Cash register** (`deliveryOrderId == null`): opens cash drawer, prints header + details + totals, cuts paper.
 - **Delivery** (`deliveryOrderId != null` and `deliveryAddress` non-empty): **no drawer**, adds `PEDIDO A DOMICILIO` header, customer data block, `Atendio` / `Forma de Pago` fields, `PEDIDO #`.
 
-Ticket width is exactly **48 chars**. Detail columns: `CANT(5) PRODUCTO(24) PRECIO(8) TOTAL(8)` + 3 spaces. Product names longer than 24 chars wrap to continuation lines. Text is encoded as `ISO-8859-1` with PC850 charset.
+Ticket width is exactly **48 chars**. Detail columns: `CANT(5) PRODUCTO(24) PRECIO(8) TOTAL(8)` + 3 spaces. Product names longer than 24 chars wrap to continuation lines. Text is encoded as `IBM850` with the PC850 charset command.
 
 ## Printer transport
 
